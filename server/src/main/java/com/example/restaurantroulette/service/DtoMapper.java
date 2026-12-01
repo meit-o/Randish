@@ -17,6 +17,18 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DtoMapper {
+  private final ReservationAffiliateService reservationAffiliateService;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public DtoMapper(ReservationAffiliateService reservationAffiliateService) {
+    this.reservationAffiliateService = reservationAffiliateService;
+  }
+
+  /** アフィリエイト無効の既定で組み立てる形。テストなど、Springを介さない呼び出し用。 */
+  public DtoMapper() {
+    this(new ReservationAffiliateService(false, "", "", ""));
+  }
+
   public RestaurantResponse toRestaurantResponse(Restaurant restaurant) {
     return new RestaurantResponse(
         restaurant.id(),
@@ -42,7 +54,8 @@ public class DtoMapper {
         null,
         List.of(),
         null,
-        toFacilitiesResponse(restaurant.facilities()));
+        toFacilitiesResponse(restaurant.facilities()),
+        reservationAffiliateService.buildReservationLink(restaurant));
   }
 
   private RestaurantFacilitiesResponse toFacilitiesResponse(RestaurantFacilities facilities) {

@@ -7712,6 +7712,15 @@ export const styles = StyleSheet.create({
   secondaryActionDisabled: {
     opacity: 0.62,
   },
+  reservationAffiliateWrap: {
+    marginTop: 10,
+  },
+  reservationAffiliateLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#81776b',
+    marginBottom: 6,
+  },
   albumCameraCard: {
     minHeight: 124,
     marginTop: 8,

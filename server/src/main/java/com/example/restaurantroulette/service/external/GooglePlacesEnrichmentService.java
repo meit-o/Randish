@@ -493,7 +493,8 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
           hasExistingPhoto ? restaurant.photoAttributions() : googlePhotoAttributions(place),
           restaurant.premiumDetails(),
           // ホットペッパー由来の席・設備情報は Google で上書きせず引き継ぐ
-          restaurant.facilities());
+          restaurant.facilities(),
+          restaurant.reservationLink());
     } catch (RuntimeException exception) {
       logger.warn("Google Places enrichment failed for restaurant: {}", restaurant.name(), exception);
       return restaurant;
@@ -725,7 +726,8 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
           place.id(),
           hasExistingPhoto ? restaurant.photoAttributions() : googlePhotoAttributions(place),
           toPremiumDetails(place),
-          restaurant.facilities());
+          restaurant.facilities(),
+          restaurant.reservationLink());
     } catch (RuntimeException exception) {
       logger.warn("Google Places business status enrichment failed for restaurant: {}", restaurant.name(), exception);
       return restaurant;

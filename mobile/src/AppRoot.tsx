@@ -618,6 +618,14 @@ const openExternalLink = (url: string) => {
   runtimeDocument.body.removeChild(anchor);
 };
 
+/** アフィリエイト計測のイベントID。サーバー側の重複排除にだけ使う。 */
+const createAffiliateEventId = () =>
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = char === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+
 const getWebLocationUrl = () => {
   const runtimeGlobal = globalThis as typeof globalThis & { location?: { href?: string } };
   return runtimeGlobal.location?.href;
@@ -9280,6 +9288,24 @@ export default function App() {
     openExternalLink(`https://www.google.com/maps/search/?api=1&query=${query}`);
   }, [selectedRestaurant]);
 
+  const openReservation = useCallback(() => {
+    const link = selectedRestaurant?.reservationLink;
+    if (!selectedRestaurant || !link?.url) return;
+    // 計測はベストエフォート。失敗しても予約ページへの遷移は妨げない。
+    void randishApi.reportAffiliateClick(apiBaseUrlCandidates, {
+      eventId: createAffiliateEventId(),
+      restaurantId: selectedRestaurant.id,
+      externalProvider: selectedRestaurant.externalProvider,
+      externalId: selectedRestaurant.externalId,
+      placement: 'roulette_result',
+      destinationProvider: link.provider,
+      planAtEvent: subscription.isPro ? 'premium' : 'free',
+      platform: Platform.OS,
+      occurredAt: new Date().toISOString(),
+    }).catch(() => undefined);
+    openExternalLink(link.url);
+  }, [apiBaseUrlCandidates, selectedRestaurant, subscription.isPro]);
+
   const openSavedMap = useCallback((restaurant: Restaurant) => {
     if (restaurant.googleMapsUri) {
       openExternalLink(restaurant.googleMapsUri);
@@ -9926,6 +9952,8 @@ export default function App() {
             onRandomPress={startPreparedDraw}
             onSavePress={saveSelectedRestaurant}
             onGoPress={openMap}
+            onReservationPress={openReservation}
+            showReservationAffiliate={subscription.status === 'ready' && !subscription.isPro}
             onChangeConditions={() => setActiveTab('search')}
             onExpandDistance={() => {
               const currentIndex = DISTANCE_OPTIONS.indexOf(distance);
@@ -13304,6 +13332,8 @@ function RandomTab({
   onRandomPress,
   onSavePress,
   onGoPress,
+  onReservationPress,
+  showReservationAffiliate,
   onChangeConditions,
   onExpandDistance,
   onRelaxConditions,
@@ -13347,6 +13377,8 @@ function RandomTab({
   onRandomPress: () => void;
   onSavePress: () => void;
   onGoPress: () => void;
+  onReservationPress: () => void;
+  showReservationAffiliate: boolean;
   onChangeConditions: () => void;
   onExpandDistance: () => void;
   onRelaxConditions: () => void;
@@ -13681,6 +13713,16 @@ function RandomTab({
               <Text style={styles.primaryActionText}>{uiText.goThisShop}</Text>
             </Pressable>
           </View>
+          {/* 予約アフィリエイト導線。サーバーがリンクを返した店だけに出る。
+              Premium には「広告を表示しない」約束を優先して出さない（判定は親側）。 */}
+          {showReservationAffiliate && visibleSelectedRestaurant.reservationLink?.url ? (
+            <View style={styles.reservationAffiliateWrap}>
+              <Text style={styles.reservationAffiliateLabel}>広告</Text>
+              <Pressable style={styles.secondaryAction} onPress={onReservationPress}>
+                <Text style={styles.secondaryActionText}>ホットペッパーグルメで予約する</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </Animated.View>
       ) : (
         <View style={styles.emptyPanel}>

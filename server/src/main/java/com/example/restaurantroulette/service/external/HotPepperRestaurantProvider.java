@@ -381,7 +381,34 @@ public class HotPepperRestaurantProvider implements ExternalRestaurantProvider {
         shop.catchText(),
         shop.lat(),
         shop.lng(),
-        toFacilities(shop));
+        toFacilities(shop),
+        extractShopUrl(shop));
+  }
+
+  /**
+   * 店舗ページURL（urls.pc）を取り出す。
+   * 想定外のURLをそのまま保持しないよう、https かつ hotpepper.jp 配下のものだけを通す。
+   * 形式が違う・欠けている場合は null（店舗自体の取り込みは失敗させない）。
+   */
+  private String extractShopUrl(HotPepperShop shop) {
+    if (shop.urls() == null || shop.urls().pc() == null) {
+      return null;
+    }
+    String url = shop.urls().pc().trim();
+    if (url.isEmpty()) {
+      return null;
+    }
+    try {
+      java.net.URI uri = java.net.URI.create(url);
+      String host = uri.getHost();
+      if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
+          || !(host.equals("hotpepper.jp") || host.endsWith(".hotpepper.jp"))) {
+        return null;
+      }
+      return url;
+    } catch (IllegalArgumentException exception) {
+      return null;
+    }
   }
 
   /**
@@ -664,7 +691,13 @@ public class HotPepperRestaurantProvider implements ExternalRestaurantProvider {
       Integer capacity,
       @JsonProperty("party_capacity") Integer partyCapacity,
       @JsonProperty("station_name") String stationName,
-      String open) {
+      String open,
+      // 店舗ページのURL。予約アフィリエイト導線の材料で、検索結果に元から含まれている。
+      HotPepperUrls urls) {
+  }
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private record HotPepperUrls(String pc) {
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)

@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   address VARCHAR(500) NOT NULL,
   photo_url VARCHAR(1000),
   note VARCHAR(1000),
+  hot_pepper_shop_url VARCHAR(1000),
   latitude DOUBLE PRECISION,
   longitude DOUBLE PRECISION,
   source_synced_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -380,6 +381,7 @@ CREATE TABLE IF NOT EXISTS expense_memos (
 );
 
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS source_synced_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS hot_pepper_shop_url VARCHAR(1000);
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE app_users ADD COLUMN IF NOT EXISTS email VARCHAR(255);
@@ -492,3 +494,21 @@ CREATE INDEX IF NOT EXISTS idx_visits_restaurant ON visit_collections(restaurant
 CREATE INDEX IF NOT EXISTS idx_expense_memos_user ON expense_memos(user_id, spent_on);
 CREATE INDEX IF NOT EXISTS idx_expense_memos_visit ON expense_memos(visit_collection_id);
 CREATE INDEX IF NOT EXISTS idx_expense_memos_restaurant ON expense_memos(restaurant_id);
+
+-- 予約アフィリエイト導線のタップ計測。成果・収益の正はASPレポート側で、
+-- ここは自社側のタップ試行だけを持つ。個人を直接識別する情報は入れない。
+CREATE TABLE IF NOT EXISTS affiliate_click_events (
+  event_id VARCHAR(64) PRIMARY KEY,
+  restaurant_id VARCHAR(120),
+  external_provider VARCHAR(80),
+  external_id VARCHAR(180),
+  placement VARCHAR(80) NOT NULL,
+  destination_provider VARCHAR(80) NOT NULL,
+  plan_at_event VARCHAR(40),
+  app_version VARCHAR(40),
+  platform VARCHAR(40),
+  occurred_at TIMESTAMP WITH TIME ZONE,
+  received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_affiliate_click_events_received_at ON affiliate_click_events(received_at);

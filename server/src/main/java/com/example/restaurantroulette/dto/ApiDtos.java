@@ -34,7 +34,9 @@ public final class ApiDtos {
       List<PhotoAttributionResponse> photoAttributions,
       PremiumPlaceDetailsResponse premiumDetails,
       /** 席・設備。ホットペッパー由来の店だけ入る。 */
-      RestaurantFacilitiesResponse facilities) {
+      RestaurantFacilitiesResponse facilities,
+      /** 予約アフィリエイト導線。対象店かつASP設定済みのときだけ入る。 */
+      ReservationLinkResponse reservationLink) {
 
     /** facilities を持たない呼び出しのための短い形。既存コードをそのまま動かすために残している。 */
     public RestaurantResponse(
@@ -63,8 +65,29 @@ public final class ApiDtos {
         PremiumPlaceDetailsResponse premiumDetails) {
       this(id, externalProvider, externalId, name, area, genre, budgetMin, budgetMax, rating,
           minutes, address, photoUrl, note, latitude, longitude, googleRating, googleMapsUri,
-          openNow, nextOpenTime, nextCloseTime, googlePlaceId, photoAttributions, premiumDetails, null);
+          openNow, nextOpenTime, nextCloseTime, googlePlaceId, photoAttributions, premiumDetails, null, null);
     }
+  }
+
+  /** 予約アフィリエイト導線。disclosure は広告表記の種別（現在は "AD" のみ）。 */
+  public record ReservationLinkResponse(
+      String url,
+      String provider,
+      String disclosure) {
+  }
+
+  /** 予約導線のタップ計測。eventId はクライアント生成のUUIDで、重複送信の排除に使う。 */
+  public record AffiliateClickEventRequest(
+      String eventId,
+      String restaurantId,
+      String externalProvider,
+      String externalId,
+      String placement,
+      String destinationProvider,
+      String planAtEvent,
+      String appVersion,
+      String platform,
+      Instant occurredAt) {
   }
 
   public record RestaurantFacilitiesResponse(
