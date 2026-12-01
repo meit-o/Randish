@@ -21,7 +21,7 @@ public class RestaurantRepository {
   public List<Restaurant> findAll() {
     return jdbcClient.sql("""
         SELECT id, external_provider, external_id, name, area, genre, budget_min, budget_max,
-               rating, minutes, address, photo_url, note, latitude, longitude
+               rating, minutes, address, photo_url, note, latitude, longitude, hot_pepper_shop_url
         FROM restaurants
         WHERE external_provider = 'RANDISH_SEED'
         ORDER BY name
@@ -37,7 +37,7 @@ public class RestaurantRepository {
   public Optional<Restaurant> findById(String id) {
     return jdbcClient.sql("""
         SELECT id, external_provider, external_id, name, area, genre, budget_min, budget_max,
-               rating, minutes, address, photo_url, note, latitude, longitude
+               rating, minutes, address, photo_url, note, latitude, longitude, hot_pepper_shop_url
         FROM restaurants
         WHERE id = :id
         """)
@@ -84,6 +84,7 @@ public class RestaurantRepository {
             note = :note,
             latitude = :latitude,
             longitude = :longitude,
+            hot_pepper_shop_url = :hotPepperShopUrl,
             source_synced_at = CURRENT_TIMESTAMP,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = :id
@@ -103,6 +104,7 @@ public class RestaurantRepository {
         .param("note", restaurant.note())
         .param("latitude", restaurant.latitude())
         .param("longitude", restaurant.longitude())
+        .param("hotPepperShopUrl", restaurant.hotPepperShopUrl())
         .update();
     if (updatedRows > 0) {
       return;
@@ -111,10 +113,10 @@ public class RestaurantRepository {
     jdbcClient.sql("""
         INSERT INTO restaurants (
           id, external_provider, external_id, name, area, genre, budget_min, budget_max,
-          rating, minutes, address, photo_url, note, latitude, longitude
+          rating, minutes, address, photo_url, note, latitude, longitude, hot_pepper_shop_url
         ) VALUES (
           :id, :externalProvider, :externalId, :name, :area, :genre, :budgetMin, :budgetMax,
-          :rating, :minutes, :address, :photoUrl, :note, :latitude, :longitude
+          :rating, :minutes, :address, :photoUrl, :note, :latitude, :longitude, :hotPepperShopUrl
         )
         """)
         .param("id", restaurant.id())
@@ -132,6 +134,7 @@ public class RestaurantRepository {
         .param("note", restaurant.note())
         .param("latitude", restaurant.latitude())
         .param("longitude", restaurant.longitude())
+        .param("hotPepperShopUrl", restaurant.hotPepperShopUrl())
         .update();
   }
 
@@ -158,7 +161,8 @@ public class RestaurantRepository {
         resultSet.getString("photo_url"),
         resultSet.getString("note"),
         getNullableDouble(resultSet, "latitude"),
-        getNullableDouble(resultSet, "longitude"));
+        getNullableDouble(resultSet, "longitude"),
+        resultSet.getString("hot_pepper_shop_url"));
   }
 
   private Double getNullableDouble(ResultSet resultSet, String column) throws SQLException {

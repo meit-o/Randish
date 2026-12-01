@@ -1,3 +1,24 @@
+/** 予約アフィリエイト導線。サーバー側でASP設定済みかつ対象店のときだけ入る。 */
+export type ReservationLink = {
+  url: string;
+  provider: string;
+  disclosure: string;
+};
+
+/** 予約導線のタップ計測用ペイロード。eventId は端末生成のUUID。 */
+export type AffiliateClickParams = {
+  eventId: string;
+  restaurantId?: string | null;
+  externalProvider?: string | null;
+  externalId?: string | null;
+  placement: string;
+  destinationProvider: string;
+  planAtEvent?: string | null;
+  appVersion?: string | null;
+  platform?: string | null;
+  occurredAt?: string | null;
+};
+
 export type Restaurant = {
   id: string;
   externalProvider: string;
@@ -23,6 +44,7 @@ export type Restaurant = {
   photoAttributions?: PhotoAttribution[];
   premiumDetails?: PremiumPlaceDetails | null;
   facilities?: RestaurantFacilities | null;
+  reservationLink?: ReservationLink | null;
 };
 
 /**
@@ -729,6 +751,13 @@ export const randishApi = {
     request<RandomHistory>(baseUrl, 'api/random-histories', undefined, {
       method: 'POST',
       body: history,
+    }),
+
+  /** 予約アフィリエイト導線のタップ計測。ベストエフォートで、失敗しても遷移は妨げない。 */
+  reportAffiliateClick: (baseUrl: ApiBaseUrlInput, params: AffiliateClickParams) =>
+    request<void>(baseUrl, 'api/affiliate/click-events', undefined, {
+      method: 'POST',
+      body: params,
     }),
 
   updateRandomHistoryRating: (baseUrl: ApiBaseUrlInput, historyId: string, rating: number) =>
