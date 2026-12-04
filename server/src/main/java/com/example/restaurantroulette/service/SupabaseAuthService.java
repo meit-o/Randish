@@ -354,7 +354,8 @@ public class SupabaseAuthService {
       String id,
       String email,
       @JsonProperty("user_metadata") Map<String, Object> userMetadata,
-      @JsonProperty("raw_user_meta_data") Map<String, Object> rawUserMetadata) {
+      @JsonProperty("raw_user_meta_data") Map<String, Object> rawUserMetadata,
+      @JsonProperty("email_confirmed_at") String emailConfirmedAt) {
     public SupabaseAuthUser resolvedUser() {
       if (user != null) {
         return user;
@@ -362,7 +363,7 @@ public class SupabaseAuthService {
       if (id == null || id.isBlank()) {
         return null;
       }
-      return new SupabaseAuthUser(id, email, userMetadata, rawUserMetadata);
+      return new SupabaseAuthUser(id, email, userMetadata, rawUserMetadata, emailConfirmedAt);
     }
   }
 
@@ -377,7 +378,13 @@ public class SupabaseAuthService {
       String id,
       String email,
       @JsonProperty("user_metadata") Map<String, Object> userMetadata,
-      @JsonProperty("raw_user_meta_data") Map<String, Object> rawUserMetadata) {
+      @JsonProperty("raw_user_meta_data") Map<String, Object> rawUserMetadata,
+      @JsonProperty("email_confirmed_at") String emailConfirmedAt) {
+    /** Supabase がこのメールアドレスを確認済みとして扱っているかどうか。 */
+    public boolean emailConfirmed() {
+      return emailConfirmedAt != null && !emailConfirmedAt.isBlank();
+    }
+
     public String displayName() {
       Map<String, Object> metadata = userMetadata != null ? userMetadata : rawUserMetadata;
       if (metadata == null) {

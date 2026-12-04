@@ -3,12 +3,14 @@ package com.example.restaurantroulette.controller;
 import com.example.restaurantroulette.dto.ApiDtos.PremiumStatusResponse;
 import com.example.restaurantroulette.exception.UnauthorizedException;
 import com.example.restaurantroulette.service.AiReportProxyService;
+import com.example.restaurantroulette.service.AttemptLimiter;
 import com.example.restaurantroulette.service.AuthenticatedUserService;
 import com.example.restaurantroulette.service.PremiumService;
 import com.example.restaurantroulette.service.external.GeoapifyRestaurantProvider;
 import com.example.restaurantroulette.service.external.GooglePlacesEnrichmentService;
 import com.example.restaurantroulette.service.external.HotPepperRestaurantProvider;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +34,9 @@ public class PremiumController {
   private final HotPepperRestaurantProvider hotPepperRestaurantProvider;
   private final GeoapifyRestaurantProvider geoapifyRestaurantProvider;
   private final GooglePlacesEnrichmentService googlePlacesEnrichmentService;
+  // 生成AIは呼ぶたびに費用がかかる。月次レポートも相談も、1人が1時間に何十回も使うものではないので、
+  // 利用者ごとに上限を置いて、ログインさえすれば回し放題になるのを防ぐ。
+  private final AttemptLimiter aiRequestLimiter = new AttemptLimiter(20, Duration.ofHours(1));
 
   public PremiumController(
       PremiumService premiumService,
@@ -62,6 +67,7 @@ public class PremiumController {
       @RequestParam String userId,
       @RequestBody JsonNode payload) {
     authenticatedUserService.requireSameUser(authorizationHeader, userId);
+    requireAiQuota(userId);
     return aiReportProxyService.generate(payload);
   }
 
@@ -74,7 +80,14 @@ public class PremiumController {
     if (!premiumService.status(userId).isPro()) {
       throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED, "RANDISH Premium is required.");
     }
+    requireAiQuota(userId);
     return aiReportProxyService.generateFoodRecommendation(payload);
+  }
+
+  private void requireAiQuota(String userId) {
+    if (!aiRequestLimiter.tryAcquire(userId == null ? "" : userId.trim())) {
+      throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "AI request limit reached. Please try again later.");
+    }
   }
 
   /**

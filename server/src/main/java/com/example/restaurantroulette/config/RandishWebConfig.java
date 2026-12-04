@@ -18,16 +18,22 @@ public class RandishWebConfig implements WebMvcConfigurer {
   };
 
   private final String allowedOrigins;
+  private final boolean devLanAccessEnabled;
 
-  public RandishWebConfig(@Value("${randish.cors.allowed-origins:}") String allowedOrigins) {
+  public RandishWebConfig(
+      @Value("${randish.cors.allowed-origins:}") String allowedOrigins,
+      @Value("${randish.dev.lan-access-enabled:true}") boolean devLanAccessEnabled) {
     this.allowedOrigins = allowedOrigins;
+    this.devLanAccessEnabled = devLanAccessEnabled;
   }
 
   @Override
   public void addCorsMappings(CorsRegistry registry) {
     String[] originPatterns = Stream.concat(
             Arrays.stream(allowedOrigins.split(",")),
-            Arrays.stream(DEV_ORIGIN_PATTERNS))
+            // 開発用のパターンは "http://10.*" のように緩く、名前がそれで始まる外部のサイトにも
+            // 一致する。本番では切り、設定で明示したオリジンだけを通す。
+            devLanAccessEnabled ? Arrays.stream(DEV_ORIGIN_PATTERNS) : Stream.<String>empty())
         .map(String::trim)
         .filter(origin -> !origin.isBlank())
         .distinct()

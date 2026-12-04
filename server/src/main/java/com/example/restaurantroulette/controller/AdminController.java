@@ -4,20 +4,19 @@ import com.example.restaurantroulette.exception.UnauthorizedException;
 import com.example.restaurantroulette.service.external.GeoapifyRestaurantProvider;
 import com.example.restaurantroulette.service.external.GooglePlacesEnrichmentService;
 import com.example.restaurantroulette.service.external.HotPepperRestaurantProvider;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
-  private static final String DEFAULT_ADMIN_PASSWORD = "eito";
-
   private final HotPepperRestaurantProvider hotPepperRestaurantProvider;
   private final GeoapifyRestaurantProvider geoapifyRestaurantProvider;
   private final GooglePlacesEnrichmentService googlePlacesEnrichmentService;
@@ -33,9 +32,14 @@ public class AdminController {
 
   @GetMapping("/api-usage")
   public Map<String, Object> apiUsage(
-      @RequestHeader(value = "X-Randish-Admin-Password", required = false) String headerPassword,
-      @RequestParam(required = false) String password) {
-    if (!adminPassword().equals(firstNonBlank(headerPassword, password))) {
+      @RequestHeader(value = "X-Randish-Admin-Password", required = false) String headerPassword) {
+    // パスワードはヘッダーでだけ受け取る。URLに載せるとアクセスログや履歴に残る。
+    String configured = adminPassword();
+    String provided = headerPassword == null ? "" : headerPassword.trim();
+    // 未設定のときは誰も通さない。既定のパスワードを持つと、設定し忘れた環境がそのまま開く。
+    if (configured.isEmpty() || !MessageDigest.isEqual(
+        configured.getBytes(StandardCharsets.UTF_8),
+        provided.getBytes(StandardCharsets.UTF_8))) {
       throw new UnauthorizedException("Admin password is incorrect.");
     }
     return Map.of(
@@ -47,8 +51,7 @@ public class AdminController {
   }
 
   private String adminPassword() {
-    String configured = firstNonBlank(System.getProperty("RANDISH_ADMIN_PASSWORD"), System.getenv("RANDISH_ADMIN_PASSWORD"));
-    return configured == null || configured.isBlank() ? DEFAULT_ADMIN_PASSWORD : configured.trim();
+    return firstNonBlank(System.getProperty("RANDISH_ADMIN_PASSWORD"), System.getenv("RANDISH_ADMIN_PASSWORD"));
   }
 
   private String firstNonBlank(String first, String second) {

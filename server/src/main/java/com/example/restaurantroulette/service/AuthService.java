@@ -18,7 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.IntStream;
 import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthService {
@@ -37,6 +39,9 @@ public class AuthService {
       .mapToObj(ignored -> new Object())
       .toArray(Object[]::new);
   private final ConcurrentMap<String, MagicLinkDispatch> recentMagicLinkDispatches = new ConcurrentHashMap<>();
+  // 総当たり対策。IPではなく「どのメールアドレスに対してか」で数える。
+  private final AttemptLimiter loginAttempts = new AttemptLimiter(10, Duration.ofMinutes(10));
+  private final AttemptLimiter otpAttempts = new AttemptLimiter(8, Duration.ofMinutes(10));
 
   public AuthService(
       UserService userService,
@@ -65,9 +70,11 @@ public class AuthService {
   public AuthResponse login(UserLoginRequest request) {
     String email = normalizeEmail(request.email());
     requirePassword(request.password());
+    requireAttemptAllowed(loginAttempts, email);
 
     try {
       UserResponse user = userService.authenticate(email, request.password());
+      loginAttempts.reset(email);
       return new AuthResponse(user, localSessionService.createSession(user));
     } catch (UnauthorizedException localException) {
       if (!supabaseAuthService.isConfigured()) {
@@ -76,6 +83,7 @@ public class AuthService {
       try {
         SupabaseAuthService.SupabaseAuthResult authResult = supabaseAuthService.signInWithPassword(email, request.password());
         UserResponse user = userService.syncSupabaseUser(authResult.user(), null);
+        loginAttempts.reset(email);
         return new AuthResponse(user, authResult.accessToken(), authResult.refreshToken());
       } catch (UnauthorizedException ignored) {
         throw localException;
@@ -124,8 +132,10 @@ public class AuthService {
     if (!token.matches("\\d{6,10}")) {
       throw new BadRequestException("token must be a 6 to 10-digit code.");
     }
+    requireAttemptAllowed(otpAttempts, email);
     SupabaseAuthService.SupabaseAuthResult authResult = supabaseAuthService.verifyEmailOtp(email, token);
     UserResponse user = userService.syncSupabaseUser(authResult.user(), null);
+    otpAttempts.reset(email);
     return new AuthResponse(user, authResult.accessToken(), authResult.refreshToken());
   }
 
@@ -182,6 +192,14 @@ public class AuthService {
 
   public void logout(String authorizationHeader) {
     localSessionService.revokeSession(authorizationHeader);
+  }
+
+  private void requireAttemptAllowed(AttemptLimiter limiter, String email) {
+    if (!limiter.tryAcquire(email)) {
+      throw new ResponseStatusException(
+          HttpStatus.TOO_MANY_REQUESTS,
+          "Too many attempts. Please wait a few minutes and try again.");
+    }
   }
 
   private String normalizeEmail(String email) {

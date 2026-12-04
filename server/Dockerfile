@@ -12,6 +12,12 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 
+# root のまま動かさない。アプリが乗っ取られてもコンテナ内でできることを小さくする。
+RUN useradd --system --no-create-home --uid 10001 randish \
+    && mkdir -p /app/data \
+    && chown -R randish /app
+USER randish
+
 ENV PORT=8080
 EXPOSE 8080
 

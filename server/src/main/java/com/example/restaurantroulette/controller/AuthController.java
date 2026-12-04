@@ -18,6 +18,8 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,9 +36,23 @@ public class AuthController {
   private final AuthService authService;
   private final EmailRegistrationService emailRegistrationService;
 
-  public AuthController(AuthService authService, EmailRegistrationService emailRegistrationService) {
+  private final boolean devRedirectsEnabled;
+  private final String publicBaseUrl;
+
+  AuthController(AuthService authService, EmailRegistrationService emailRegistrationService) {
+    this(authService, emailRegistrationService, true, "");
+  }
+
+  @Autowired
+  public AuthController(
+      AuthService authService,
+      EmailRegistrationService emailRegistrationService,
+      @Value("${randish.dev.lan-access-enabled:true}") boolean devRedirectsEnabled,
+      @Value("${randish.public-base-url:}") String publicBaseUrl) {
     this.authService = authService;
     this.emailRegistrationService = emailRegistrationService;
+    this.devRedirectsEnabled = devRedirectsEnabled;
+    this.publicBaseUrl = publicBaseUrl == null ? "" : publicBaseUrl.trim().replaceFirst("/+$", "");
   }
 
   @GetMapping("/ready")
@@ -158,21 +174,26 @@ public class AuthController {
     if (!isAllowedOAuthAppRedirect(appRedirectTo)) {
       throw new BadRequestException("OAuth redirect is not allowed.");
     }
-    String scheme = firstForwardedValue(request.getHeader("X-Forwarded-Proto"));
-    if (scheme == null || scheme.isBlank()) {
-      scheme = request.getScheme();
-    }
-    String host = firstForwardedValue(request.getHeader("X-Forwarded-Host"));
-    if (host == null || host.isBlank()) {
-      host = request.getHeader("Host");
-    }
-    if (host == null || host.isBlank()) {
-      host = request.getServerName() + (request.getServerPort() > 0 ? ":" + request.getServerPort() : "");
-    }
-    host = bridgeHostForAppRedirect(host, appRedirectTo);
-    String contextPath = request.getContextPath() == null ? "" : request.getContextPath();
-    return scheme + "://" + host + contextPath + "/api/auth/oauth/callback?app_redirect="
+    String suffix = "/api/auth/oauth/callback?app_redirect="
         + URLEncoder.encode(appRedirectTo.trim(), StandardCharsets.UTF_8);
+
+    // このURLはメールに載って利用者に届く。リクエストのヘッダーは呼び出し側が自由に書けるので、
+    // そこからホストを組み立てると、他人宛てのメールに好きな行き先を差し込めてしまう。
+    // 手元の開発（ループバック／LAN）だけはリクエストのホストを使い、それ以外は設定値に固定する。
+    String requestHost = request.getHeader("Host");
+    if (requestHost == null || requestHost.isBlank()) {
+      requestHost = request.getServerName() + (request.getServerPort() > 0 ? ":" + request.getServerPort() : "");
+    }
+    String bareRequestHost = hostWithoutPort(requestHost).toLowerCase(Locale.ROOT);
+    if (devRedirectsEnabled && isLocalDevelopmentHost(bareRequestHost)) {
+      String host = bridgeHostForAppRedirect(requestHost, appRedirectTo);
+      String contextPath = request.getContextPath() == null ? "" : request.getContextPath();
+      return request.getScheme() + "://" + host + contextPath + suffix;
+    }
+    if (publicBaseUrl.isEmpty()) {
+      throw new BadRequestException("OAuth callback bridge is not configured.");
+    }
+    return publicBaseUrl + suffix;
   }
 
   private String bridgeHostForAppRedirect(String requestHost, String appRedirectTo) {
@@ -259,10 +280,14 @@ public class AuthController {
         return ("auth".equals(host) && "/callback".equals(path)) || "/auth/callback".equals(path);
       }
       if ("exp".equals(scheme) || "exps".equals(scheme)) {
-        return !host.isBlank() && path.endsWith("/--/auth/callback");
+        // Expo Go は開発専用。行き先のホストを自由にすると、他人のプロジェクトを開かせて
+        // ログイン結果を渡せてしまうので、手元のマシンとLANに限る。
+        return devRedirectsEnabled && isLocalDevelopmentHost(host) && path.endsWith("/--/auth/callback");
       }
       if ("http".equals(scheme) || "https".equals(scheme)) {
-        if (path.endsWith("/auth/callback") && isLocalDevelopmentHost(host)) {
+        if (path.endsWith("/auth/callback")
+            && uri.getUserInfo() == null
+            && (isLoopbackHost(host) || (devRedirectsEnabled && isLocalDevelopmentHost(host)))) {
           return true;
         }
         return "https".equals(scheme)
@@ -277,6 +302,13 @@ public class AuthController {
     }
   }
 
+  /**
+   * ループバックか、プライベートIPv4アドレスそのものかどうか。
+   *
+   * <p>以前は "10." や "192.168." で始まるかだけを見ていたので、
+   * {@code 10.evil.example} のような普通のドメイン名も通っていた。
+   * 4つの数字として読めるものだけを通す。
+   */
   private boolean isLocalDevelopmentHost(String host) {
     if (host == null || host.isBlank()) {
       return false;
@@ -284,22 +316,32 @@ public class AuthController {
     if (isLoopbackHost(host)) {
       return true;
     }
-    if (host.startsWith("192.168.") || host.startsWith("10.")) {
-      return true;
-    }
-    if (!host.startsWith("172.")) {
+    int[] octets = parseIpv4(host);
+    if (octets == null) {
       return false;
     }
-    String[] parts = host.split("\\.");
-    if (parts.length < 2) {
-      return false;
+    return octets[0] == 10
+        || (octets[0] == 192 && octets[1] == 168)
+        || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31);
+  }
+
+  private int[] parseIpv4(String host) {
+    String[] parts = host.split("\\.", -1);
+    if (parts.length != 4) {
+      return null;
     }
-    try {
-      int secondOctet = Integer.parseInt(parts[1]);
-      return secondOctet >= 16 && secondOctet <= 31;
-    } catch (NumberFormatException exception) {
-      return false;
+    int[] octets = new int[4];
+    for (int index = 0; index < 4; index++) {
+      String part = parts[index];
+      if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(Character::isDigit)) {
+        return null;
+      }
+      octets[index] = Integer.parseInt(part);
+      if (octets[index] > 255) {
+        return null;
+      }
     }
+    return octets;
   }
 
   private boolean isLoopbackHost(String host) {
@@ -319,13 +361,6 @@ public class AuthController {
       return trimmed.substring(0, portSeparator);
     }
     return trimmed;
-  }
-
-  private String firstForwardedValue(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    return value.split(",")[0].trim();
   }
 
   private String escapeJavaScriptString(String value) {
