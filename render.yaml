@@ -72,5 +72,13 @@ services:
         value: "https://randish.jp,https://www.randish.jp"
       - key: RANDISH_RATE_LIMIT_ENABLED
         value: "true"
+      # LAN上の実機からの開発用アクセス（プライベートIP・exp:// の戻り先、LANオリジンのCORS）。本番では切る。
+      - key: RANDISH_DEV_LAN_ACCESS_ENABLED
+        value: "false"
+      # レート制限で呼び出し元を見分けるための、手前のプロキシの段数。
+      # 0 のままだと接続元（＝プロキシ）で数えるので、利用者全員が1つの枠を分け合う。
+      # 本番で X-Forwarded-For に何段ぶん入ってくるかを確かめてから入れること。
+      - key: RANDISH_RATE_LIMIT_TRUSTED_PROXY_HOPS
+        sync: false
       - key: RANDISH_RATE_LIMIT_API_PER_MINUTE
         value: "180"
