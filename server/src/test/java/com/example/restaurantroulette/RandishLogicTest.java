@@ -73,6 +73,8 @@ import org.springframework.web.client.RestClient;
 class RandishLogicTest {
   private final JdbcClient jdbcClient = JdbcClient.create(new EmbeddedDatabaseBuilder()
       .setType(EmbeddedDatabaseType.H2)
+      // アプリ本体と同じ PostgreSQL 互換モードで開く。既定のモードだと schema.sql の JSONB を読めない。
+      .setName("randish-test-" + java.util.UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_UPPER=false")
       .addScript("schema.sql")
       .build());
   private final RestaurantRepository restaurantRepository = new RestaurantRepository(jdbcClient);
@@ -523,13 +525,31 @@ class RandishLogicTest {
   }
 
   @Test
+  void supabaseUserSyncRefusesToMergeAnUnverifiedEmailIntoAnExistingAccount() {
+    UserResponse localUser = userService.register(new UserCreateRequest("unverified-merge@example.com", "password123", "Local User"));
+    var supabaseUser = new SupabaseAuthService.SupabaseAuthUser(
+        "attacker-supabase-id",
+        "unverified-merge@example.com",
+        Map.of("name", "Someone Else"),
+        null,
+        null);
+
+    assertThatThrownBy(() -> userService.syncSupabaseUser(supabaseUser, null))
+        .isInstanceOf(UnauthorizedException.class);
+    UserResponse stored = userService.findByEmail("unverified-merge@example.com").orElseThrow();
+    assertThat(stored.id()).isEqualTo(localUser.id());
+    assertThat(stored.displayName()).isEqualTo("Local User");
+  }
+
+  @Test
   void supabaseUserSyncMergesExistingEmailAccount() {
     UserResponse localUser = userService.register(new UserCreateRequest("google-merge@example.com", "password123", "Local User"));
     var supabaseUser = new SupabaseAuthService.SupabaseAuthUser(
         "supabase-user-id",
         "google-merge@example.com",
         Map.of("name", "Google User"),
-        null);
+        null,
+        "2026-07-01T00:00:00Z");
 
     UserResponse synced = userService.syncSupabaseUser(supabaseUser, null);
 

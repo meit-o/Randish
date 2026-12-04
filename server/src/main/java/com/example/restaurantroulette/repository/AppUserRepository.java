@@ -1,6 +1,7 @@
 package com.example.restaurantroulette.repository;
 
 import com.example.restaurantroulette.entity.AppUser;
+import com.example.restaurantroulette.exception.UnauthorizedException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -33,7 +34,14 @@ public class AppUserRepository {
     return user;
   }
 
-  public AppUser upsertExternalUser(AppUser user) {
+  /**
+   * @param emailVerified 外部の認証基盤がこのメールアドレスを確認済みとしているか。
+   *     IDが一致しない既存アカウントへメールアドレスだけを頼りに合流させるのは、
+   *     その人が本当にそのアドレスの持ち主だと分かっているときに限る。
+   *     確認が済んでいないアドレスで合流を許すと、他人のアドレスを名乗って登録するだけで
+   *     その人のアカウントに入れてしまう。
+   */
+  public AppUser upsertExternalUser(AppUser user, boolean emailVerified) {
     int updatedRows = jdbcClient.sql("""
         UPDATE app_users
         SET email = :email,
@@ -54,6 +62,9 @@ public class AppUserRepository {
 
     Optional<AppUser> existingByEmail = findByEmail(user.email());
     if (existingByEmail.isPresent()) {
+      if (!emailVerified) {
+        throw new UnauthorizedException("Email address must be verified before signing in to this account.");
+      }
       AppUser existingUser = existingByEmail.get();
       jdbcClient.sql("""
           UPDATE app_users

@@ -110,7 +110,7 @@ public class UserService {
     String displayName = normalizeDisplayName(resolveDisplayName(authUser, fallbackDisplayName, email), email);
     Instant now = Instant.now();
     AppUser user = new AppUser(userId, email, displayName, "SUPABASE", now, now);
-    return mapper.toUserResponse(userRepository.upsertExternalUser(user));
+    return mapper.toUserResponse(userRepository.upsertExternalUser(user, authUser.emailConfirmed()));
   }
 
   private String resolveDisplayName(SupabaseAuthService.SupabaseAuthUser authUser, String fallbackDisplayName, String email) {
