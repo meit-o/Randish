@@ -252,6 +252,7 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
   private final boolean enabled;
   private final int sessionRequestLimit;
   private final AtomicInteger sessionRequestCount = new AtomicInteger();
+  private final AtomicInteger photoRequestCount = new AtomicInteger();
   private final List<Path> envFiles = List.of(
       Path.of(".env.local"),
       Path.of("..", ".env.local"),
@@ -535,13 +536,15 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
     }
 
     try {
-      if (!reserveGoogleRequests(2, "photo fetch")) {
+      if (!reservePhotoRequests(2)) {
         return ResponseEntity.notFound().build();
       }
-      URI mediaInfoUri = URI.create("%s/%s/media?maxWidthPx=1200&maxHeightPx=900&skipHttpRedirect=true&key=%s"
-          .formatted(API_URL, photoName, URLEncoder.encode(apiKey, StandardCharsets.UTF_8)));
+      // キーはURLではなくヘッダーで渡す。URLに入れると、失敗したときの例外やログにそのまま出る。
+      URI mediaInfoUri = URI.create("%s/%s/media?maxWidthPx=1200&maxHeightPx=900&skipHttpRedirect=true"
+          .formatted(API_URL, photoName));
       GooglePhotoMediaResponse media = restClient.get()
           .uri(mediaInfoUri)
+          .header("X-Goog-Api-Key", apiKey)
           .retrieve()
           .body(GooglePhotoMediaResponse.class);
       if (media == null || media.photoUri() == null || media.photoUri().isBlank()) {
@@ -558,7 +561,7 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
           .contentType(contentType == null ? MediaType.IMAGE_JPEG : contentType)
           .body(image.getBody());
     } catch (RuntimeException exception) {
-      logger.warn("Google Places photo fetch failed: {}", photoName, exception);
+      logger.warn("Google Places photo fetch failed: {} ({})", photoName, exception.getClass().getSimpleName());
       return ResponseEntity.notFound().build();
     }
   }
@@ -1155,6 +1158,28 @@ public class GooglePlacesEnrichmentService implements ExternalRestaurantProvider
         .or(() -> readConfigValue("GOOGLE_PLACES_API_LIMIT"))
         .flatMap(this::parsePositiveInt)
         .orElse(sessionRequestLimit);
+  }
+
+  /**
+   * 写真の取得に使える枠。全体の上限の半分までにする。
+   *
+   * <p>写真のURLは画像タグから直接読まれるのでログインを要求できない。全体の枠をそのまま
+   * 使わせると、写真のURLを連打するだけで上限に達し、検索や営業状況の確認まで止まる。
+   * 写真が使い切っても、残りの半分は検索のために残る。
+   */
+  private boolean reservePhotoRequests(int count) {
+    int photoLimit = Math.max(count, sessionRequestLimit / 2);
+    if (photoRequestCount.addAndGet(count) > photoLimit) {
+      photoRequestCount.addAndGet(-count);
+      logger.warn("Google Places photo fetch blocked. photoRequestCount={}, photoLimit={}",
+          photoRequestCount.get(), photoLimit);
+      return false;
+    }
+    if (!reserveGoogleRequests(count, "photo fetch")) {
+      photoRequestCount.addAndGet(-count);
+      return false;
+    }
+    return true;
   }
 
   private boolean reserveGoogleRequests(int count, String reason) {
